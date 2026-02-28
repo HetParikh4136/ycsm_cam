@@ -7,6 +7,9 @@ import android.view.Surface
 import android.view.TextureView
 import android.os.Handler
 import android.os.HandlerThread
+import android.media.ImageReader
+import android.media.Image
+import android.graphics.ImageFormat
 
 class CameraEngine(private val context: Context) {
 
@@ -21,6 +24,8 @@ class CameraEngine(private val context: Context) {
 
     private lateinit var backgroundThread: HandlerThread
     private lateinit var backgroundHandler: Handler
+
+    private lateinit var imageReader: ImageReader
 
     fun setTextureView(tv: TextureView) {
         textureView = tv
@@ -214,5 +219,40 @@ class CameraEngine(private val context: Context) {
         ) ?: false
 
         println("RAW Supported: $rawSupported")
+    }
+    fun capturePhoto() {
+
+        val captureBuilder =
+            cameraDevice!!.createCaptureRequest(
+                CameraDevice.TEMPLATE_STILL_CAPTURE
+            )
+
+        captureBuilder.addTarget(imageReader.surface)
+
+        captureBuilder.set(
+            CaptureRequest.CONTROL_MODE,
+            CameraMetadata.CONTROL_MODE_OFF
+        )
+
+        captureBuilder.set(
+            CaptureRequest.CONTROL_AE_MODE,
+            CaptureRequest.CONTROL_AE_MODE_OFF
+        )
+
+        captureBuilder.set(
+            CaptureRequest.SENSOR_SENSITIVITY,
+            currentISO
+        )
+
+        captureBuilder.set(
+            CaptureRequest.SENSOR_EXPOSURE_TIME,
+            currentExposureTime
+        )
+
+        captureSession?.capture(
+            captureBuilder.build(),
+            null,
+            backgroundHandler
+        )
     }
 }

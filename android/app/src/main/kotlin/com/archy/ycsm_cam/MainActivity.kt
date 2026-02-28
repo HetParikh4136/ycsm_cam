@@ -1,62 +1,51 @@
 package com.archy.ycsm_cam
 
-import android.Manifest
-import android.content.pm.PackageManager
-import android.os.Bundle
-import androidx.core.app.ActivityCompat
-import androidx.core.content.ContextCompat
 import io.flutter.embedding.android.FlutterActivity
+import io.flutter.embedding.engine.FlutterEngine
+import io.flutter.plugin.common.MethodChannel
 
-class MainActivity: FlutterActivity() {
+class MainActivity : FlutterActivity() {
 
-    private lateinit var cameraEngine: CameraEngine
-    private val CAMERA_REQUEST_CODE = 101
+    private val CHANNEL = "advanced_camera"
 
-    override fun onCreate(savedInstanceState: Bundle?) {
-        super.onCreate(savedInstanceState)
+    override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
+        super.configureFlutterEngine(flutterEngine)
 
-        val textureView = android.view.TextureView(this)
-        setContentView(textureView)
+        flutterEngine
+            .platformViewsController
+            .registry
+            .registerViewFactory(
+                "camera_preview",
+                CameraPreviewFactory()
+            )
 
-        cameraEngine = CameraEngine(this)
-        cameraEngine.setTextureView(textureView)
+        MethodChannel(
+            flutterEngine.dartExecutor.binaryMessenger,
+            CHANNEL
+        ).setMethodCallHandler { call, result ->
 
-        if (checkCameraPermission()) {
-            cameraEngine.startCamera()
-        } else {
-            requestCameraPermission()
-        }
-    }
+            val engine = CameraEngineHolder.engine
 
-    private fun checkCameraPermission(): Boolean {
-        return ContextCompat.checkSelfPermission(
-            this,
-            Manifest.permission.CAMERA
-        ) == PackageManager.PERMISSION_GRANTED
-    }
+            when (call.method) {
 
-    private fun requestCameraPermission() {
-        ActivityCompat.requestPermissions(
-            this,
-            arrayOf(Manifest.permission.CAMERA),
-            CAMERA_REQUEST_CODE
-        )
-    }
+                "setISO" -> {
+                    val iso = call.arguments as Int
+                    engine?.setISO(iso)
+                    result.success(null)
+                }
 
-    override fun onRequestPermissionsResult(
-        requestCode: Int,
-        permissions: Array<out String>,
-        grantResults: IntArray
-    ) {
-        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+                "setShutter" -> {
+                    val exposure = call.arguments as Long
+                    engine?.setExposureTime(exposure)
+                    result.success(null)
+                }
 
-        if (requestCode == CAMERA_REQUEST_CODE) {
-            if (grantResults.isNotEmpty() &&
-                grantResults[0] == PackageManager.PERMISSION_GRANTED
-            ) {
-                cameraEngine.startCamera()
-            } else {
-                finish()
+                "capturePhoto" -> {
+                    engine?.capturePhoto()
+                    result.success(null)
+                }
+
+                else -> result.notImplemented()
             }
         }
     }
