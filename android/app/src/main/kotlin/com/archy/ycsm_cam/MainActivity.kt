@@ -15,10 +15,14 @@ class MainActivity: FlutterActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
+        val textureView = android.view.TextureView(this)
+        setContentView(textureView)
+
         cameraEngine = CameraEngine(this)
+        cameraEngine.setTextureView(textureView)
 
         if (checkCameraPermission()) {
-            cameraEngine.initCamera()
+            cameraEngine.startCamera()
         } else {
             requestCameraPermission()
         }
@@ -50,7 +54,9 @@ class MainActivity: FlutterActivity() {
             if (grantResults.isNotEmpty() &&
                 grantResults[0] == PackageManager.PERMISSION_GRANTED
             ) {
-                cameraEngine.initCamera()
+                cameraEngine.startCamera()
+            } else {
+                finish()
             }
         }
     }
