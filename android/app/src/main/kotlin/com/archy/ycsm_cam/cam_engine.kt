@@ -10,6 +10,9 @@ import android.os.HandlerThread
 
 class CameraEngine(private val context: Context) {
 
+    private var currentISO = 300
+    private var currentExposureTime: Long =  40_000_000L // 1/25s
+
     private lateinit var textureView: TextureView
     private lateinit var cameraManager: CameraManager
     private var cameraDevice: CameraDevice? = null
@@ -59,6 +62,9 @@ class CameraEngine(private val context: Context) {
 
         val cameraId = cameraManager.cameraIdList[0]
 
+        // Check hardware level and capabilities
+        checkHardwareLevel(cameraId)
+
         cameraManager.openCamera(
             cameraId,
             object : CameraDevice.StateCallback() {
@@ -98,9 +104,26 @@ class CameraEngine(private val context: Context) {
 
                 override fun onConfigured(session: CameraCaptureSession) {
                     captureSession = session
+
+
                     previewRequestBuilder.set(
                         CaptureRequest.CONTROL_MODE,
-                        CameraMetadata.CONTROL_MODE_AUTO
+                        CameraMetadata.CONTROL_MODE_OFF
+                    )
+
+                    previewRequestBuilder.set(
+                        CaptureRequest.CONTROL_AE_MODE,
+                        CaptureRequest.CONTROL_AE_MODE_OFF
+                    )
+
+                    previewRequestBuilder.set(
+                        CaptureRequest.SENSOR_SENSITIVITY,
+                        currentISO
+                    )
+
+                    previewRequestBuilder.set(
+                        CaptureRequest.SENSOR_EXPOSURE_TIME,
+                        currentExposureTime
                     )
 
                     captureSession!!.setRepeatingRequest(
@@ -120,5 +143,76 @@ class CameraEngine(private val context: Context) {
         backgroundThread = HandlerThread("CameraBackground")
         backgroundThread.start()
         backgroundHandler = Handler(backgroundThread.looper)
+    }
+    // Change ISO dynamically
+    fun setISO(iso: Int) {
+        currentISO = iso
+        updatePreview()
+    }
+
+    // Change shutter dynamically
+    fun setExposureTime(exposureTime: Long) {
+        currentExposureTime = exposureTime
+        updatePreview()
+    }
+
+    // Apply changes to preview
+    private fun updatePreview() {
+
+        previewRequestBuilder.set(
+            CaptureRequest.SENSOR_SENSITIVITY,
+            currentISO
+        )
+
+        previewRequestBuilder.set(
+            CaptureRequest.SENSOR_EXPOSURE_TIME,
+            currentExposureTime
+        )
+
+        captureSession?.setRepeatingRequest(
+            previewRequestBuilder.build(),
+            null,
+            backgroundHandler
+        )
+    }
+    private fun checkHardwareLevel(cameraId: String) {
+        val characteristics = cameraManager.getCameraCharacteristics(cameraId)
+
+        val level = characteristics.get(
+            CameraCharacteristics.INFO_SUPPORTED_HARDWARE_LEVEL
+        )
+
+        val levelString = when (level) {
+            CameraCharacteristics.INFO_SUPPORTED_HARDWARE_LEVEL_LEGACY -> "LEGACY"
+            CameraCharacteristics.INFO_SUPPORTED_HARDWARE_LEVEL_LIMITED -> "LIMITED"
+            CameraCharacteristics.INFO_SUPPORTED_HARDWARE_LEVEL_FULL -> "FULL"
+            CameraCharacteristics.INFO_SUPPORTED_HARDWARE_LEVEL_3 -> "LEVEL_3"
+            else -> "UNKNOWN"
+        }
+
+        println("Camera Hardware Level: $levelString")
+
+        // ISO Range
+        val isoRange = characteristics.get(
+            CameraCharacteristics.SENSOR_INFO_SENSITIVITY_RANGE
+        )
+        println("ISO Range: $isoRange")
+
+        // Exposure Range
+        val exposureRange = characteristics.get(
+            CameraCharacteristics.SENSOR_INFO_EXPOSURE_TIME_RANGE
+        )
+        println("Exposure Range: $exposureRange")
+
+        // RAW Support
+        val capabilities = characteristics.get(
+            CameraCharacteristics.REQUEST_AVAILABLE_CAPABILITIES
+        )
+
+        val rawSupported = capabilities?.contains(
+            CameraCharacteristics.REQUEST_AVAILABLE_CAPABILITIES_RAW
+        ) ?: false
+
+        println("RAW Supported: $rawSupported")
     }
 }
