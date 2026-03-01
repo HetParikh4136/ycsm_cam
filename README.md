@@ -1,8 +1,8 @@
-# YCSM Advanced Camera
+# YCSM Advanced Camera Engine
 
-A professional hybrid Flutter + Kotlin camera system built directly on Android's Camera2 API.
+A professional hybrid Flutter + Kotlin camera system built directly on Android’s Camera2 API.
 
-This project implements a native Camera2 engine integrated into a Flutter UI using PlatformView and MethodChannel communication.
+This project implements a fully manual camera pipeline with Flutter UI controls and a native Camera2 engine using PlatformView integration.
 
 This project does NOT use the Flutter `camera` plugin.
 
@@ -14,7 +14,7 @@ Flutter UI (Sliders + Capture Button)
         ↓
 MethodChannel
         ↓
-Shared CameraEngine Instance
+Shared CameraEngine (Kotlin)
         ↓
 Camera2 API
         ↓
@@ -23,69 +23,110 @@ Hardware Camera
 Preview Rendering:
 AndroidView → TextureView → Camera2
 
+Storage:
+Camera2 → ImageReader → MediaStore (Scoped Storage)
+
 ---
 
-## 🚀 Current Implementation Status
+## 🚀 Implemented Features
 
-### ✅ Stage 1 — Native Camera2 Preview
-
-- TextureView preview
+### ✅ 1. Native Camera2 Preview
+- TextureView rendering
 - CameraManager + CameraDevice
 - CaptureRequest (TEMPLATE_PREVIEW)
 - CameraCaptureSession
 - Background HandlerThread
-- Repeating preview request
 
 ---
 
-### ✅ Stage 2 — Manual Exposure (Pro Mode)
+### ✅ 2. Manual Exposure Control (Pro Mode)
 
 Auto exposure disabled.
 
-Manual controls implemented:
-
+Manual controls:
 - ISO (SENSOR_SENSITIVITY)
-- Shutter speed (SENSOR_EXPOSURE_TIME)
+- Shutter Speed (SENSOR_EXPOSURE_TIME)
 - CONTROL_MODE_OFF
 - CONTROL_AE_MODE_OFF
 
-Live preview updates dynamically with slider input.
+Live preview updates in real-time.
 
 ---
 
-### ✅ Stage 3 — Hardware Capability Detection
+### ✅ 3. Manual Focus Control
 
-Using CameraCharacteristics:
+Manual focus using:
 
-- Hardware Level: LEVEL_3
-- ISO Range: 100 → 19200
-- Exposure Range: 100000 ns → 400000000 ns
-- RAW Supported: true
+- CONTROL_AF_MODE_OFF
+- LENS_FOCUS_DISTANCE (diopters)
 
-Device confirmed as LEVEL_3 (full manual + RAW capable).
+Focus slider implemented in Flutter UI.
+
+Hardware minimum focus distance read from:
+CameraCharacteristics.LENS_INFO_MINIMUM_FOCUS_DISTANCE
 
 ---
 
-### ✅ Stage 4 — JPEG Still Capture
+### ✅ 4. JPEG Capture Pipeline
 
 - ImageReader (JPEG)
 - TEMPLATE_STILL_CAPTURE
-- Manual exposure preserved during capture
-- File saved to app external storage
+- Manual ISO, shutter, focus preserved
+- Orientation applied via JPEG_ORIENTATION
 
 ---
 
-### ✅ Stage 5 — Stable Hybrid Integration (PlatformView)
+### ✅ 5. Scoped Storage (MediaStore)
 
-Implemented proper Flutter-native integration:
+Images saved using modern MediaStore API.
 
-- AndroidView (PlatformView)
-- CameraPreviewView
-- CameraPreviewFactory
-- Shared CameraEngineHolder
-- MethodChannel bridge
+Location:
+DCIM/YCSM_Camera/
 
-Removed fragile manual view stacking.
+- No storage permission required
+- Fully Android 10+ compliant
+- Instant gallery visibility
+- Uses IS_PENDING workflow
+
+---
+
+### ✅ 6. Auto Orientation Correction
+
+JPEG orientation computed from:
+Activity → WindowManager → Display rotation
+
+Applied via:
+CaptureRequest.JPEG_ORIENTATION
+
+---
+
+### ✅ 7. EXIF Metadata Injection
+
+After capture, EXIF is written using ExifInterface.
+
+Stored metadata:
+- ISO speed rating
+- Exposure time
+- DateTimeOriginal
+- Device manufacturer
+- Device model
+- Lens focal length
+
+EXIF format compliant:
+yyyy:MM:dd HH:mm:ss
+
+---
+
+### ✅ 8. Hardware Capability Detection
+
+Using CameraCharacteristics:
+
+- Hardware level (LEGACY / LIMITED / FULL / LEVEL_3)
+- ISO range
+- Exposure time range
+- RAW support
+- Minimum focus distance
+- Available focal lengths
 
 ---
 
@@ -101,50 +142,44 @@ android/app/src/main/kotlin/com/archy/ycsm_cam/
 
 lib/
 
-- main.dart (UI + sliders + capture button)
+- main.dart (UI controls)
 
 ---
 
 ## ⚙ Requirements
 
 - Android API 21+
-- Camera permission
-- Device with Camera2 support
-- LEVEL_3 hardware recommended
+- Camera2 FULL or LEVEL_3 recommended
+- Device supporting manual controls
 
 ---
 
 ## 🔥 Current Capabilities
 
 ✔ Native Camera2 preview  
-✔ Manual ISO control  
-✔ Manual shutter control  
-✔ JPEG capture  
-✔ Hardware capability detection  
-✔ Stable PlatformView integration  
-✔ Flutter ↔ Kotlin communication  
+✔ Manual ISO  
+✔ Manual shutter speed  
+✔ Manual focus distance  
+✔ MediaStore scoped saving  
+✔ Auto orientation correction  
+✔ EXIF metadata injection  
+✔ Flutter ↔ Kotlin MethodChannel bridge  
+✔ PlatformView integration  
 
 ---
 
-## 🎯 Planned Next Features
+## 🎯 Planned Upgrades
 
-- RAW (DNG) capture
-- Manual focus control
+- RAW (DNG) capture via DngCreator
 - Histogram overlay
-- Burst capture mode
-- Real-time YUV frame streaming
-- ML integration (emotion detection)
-
----
-
-## ⚠ Important
-
-Camera2 feature availability depends on hardware support.
-
-This implementation assumes FULL or LEVEL_3 hardware for advanced features.
+- Focus peaking
+- Tap-to-focus region
+- Burst mode
+- HDR merge pipeline
+- Real-time YUV streaming for ML
 
 ---
 
 ## 📌 Goal
 
-Build a production-grade hybrid camera system comparable to advanced Android photography applications, while retaining Flutter UI flexibility.
+Build a production-grade hybrid camera engine comparable to advanced Android photography apps while retaining Flutter UI flexibility.

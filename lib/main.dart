@@ -29,6 +29,11 @@ class _CameraScreenState extends State<CameraScreen> {
 
   double iso = 400;
   double shutter = 10000000; // nanoseconds
+  double focus = 0;
+
+  Future<void> setFocus(double value) async {
+    await platform.invokeMethod('setFocus', value);
+  }
 
   Future<void> setISO(double value) async {
     await platform.invokeMethod('setISO', value.toInt());
@@ -78,6 +83,17 @@ class _CameraScreenState extends State<CameraScreen> {
                     onChanged: (value) {
                       setState(() => shutter = value);
                       setShutter(value);
+                    },
+                  ),
+
+                  const Text("Focus", style: TextStyle(color: Colors.white)),
+                  Slider(
+                    min: 0,
+                    max: 10,
+                    value: focus,
+                    onChanged: (value) {
+                      setState(() => focus = value);
+                      setFocus(value);
                     },
                   ),
 

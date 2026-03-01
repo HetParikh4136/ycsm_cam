@@ -10,9 +10,23 @@ import android.os.HandlerThread
 import android.media.ImageReader
 import android.media.Image
 import android.graphics.ImageFormat
+import android.util.Log
+import androidx.exifinterface.media.ExifInterface
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+import android.app.Activity
+import android.content.ContentValues
+import android.provider.MediaStore
 
-class CameraEngine(private val context: Context) {
+class CameraEngine(
+        private val context: Context,
+        private val activity: Activity
+    ) {
 
+    private var currentFocusDistance = 0f
+    private var minimumFocusDistance = 0f
+    
     private var currentISO = 300
     private var currentExposureTime: Long =  40_000_000L // 1/25s
 
@@ -26,6 +40,8 @@ class CameraEngine(private val context: Context) {
     private lateinit var backgroundHandler: Handler
 
     private lateinit var imageReader: ImageReader
+
+    private lateinit var cameraCharacteristics: CameraCharacteristics
 
     fun setTextureView(tv: TextureView) {
         textureView = tv
@@ -67,6 +83,8 @@ class CameraEngine(private val context: Context) {
 
         val cameraId = cameraManager.cameraIdList[0]
 
+        cameraCharacteristics = cameraManager.getCameraCharacteristics(cameraId)
+
         // Check hardware level and capabilities
         checkHardwareLevel(cameraId)
 
@@ -93,9 +111,28 @@ class CameraEngine(private val context: Context) {
 
     private fun createPreviewSession() {
         val texture = textureView.surfaceTexture!!
-        texture.setDefaultBufferSize(1920, 1080)
+        texture.setDefaultBufferSize(4096, 2304)
 
         val surface = Surface(texture)
+
+        imageReader = ImageReader.newInstance(
+            4096,
+            2304,
+            ImageFormat.JPEG,
+            1
+        )
+
+        imageReader.setOnImageAvailableListener({ reader ->
+            val image = reader.acquireLatestImage() ?: return@setOnImageAvailableListener
+
+            val buffer = image.planes[0].buffer
+            val bytes = ByteArray(buffer.remaining())
+            buffer.get(bytes)
+
+            saveImage(bytes)
+
+            image.close()
+        }, backgroundHandler)
 
         previewRequestBuilder =
             cameraDevice!!.createCaptureRequest(
@@ -104,7 +141,7 @@ class CameraEngine(private val context: Context) {
         previewRequestBuilder.addTarget(surface)
 
         cameraDevice!!.createCaptureSession(
-            listOf(surface),
+            listOf(surface, imageReader.surface),
             object : CameraCaptureSession.StateCallback() {
 
                 override fun onConfigured(session: CameraCaptureSession) {
@@ -129,6 +166,16 @@ class CameraEngine(private val context: Context) {
                     previewRequestBuilder.set(
                         CaptureRequest.SENSOR_EXPOSURE_TIME,
                         currentExposureTime
+                    )
+
+                    previewRequestBuilder.set(
+                        CaptureRequest.CONTROL_AF_MODE,
+                        CameraMetadata.CONTROL_AF_MODE_OFF
+                    )
+
+                    previewRequestBuilder.set(
+                        CaptureRequest.LENS_FOCUS_DISTANCE,
+                        currentFocusDistance
                     )
 
                     captureSession!!.setRepeatingRequest(
@@ -157,7 +204,13 @@ class CameraEngine(private val context: Context) {
 
     // Change shutter dynamically
     fun setExposureTime(exposureTime: Long) {
+        android.util.Log.d("CAM_TEST", "Exposure set to: $exposureTime")
         currentExposureTime = exposureTime
+        updatePreview()
+    }
+
+    fun setFocusDistance(distance: Float) {
+        currentFocusDistance = distance
         updatePreview()
     }
 
@@ -174,6 +227,11 @@ class CameraEngine(private val context: Context) {
             currentExposureTime
         )
 
+        previewRequestBuilder.set(
+            CaptureRequest.LENS_FOCUS_DISTANCE,
+            currentFocusDistance
+        )
+
         captureSession?.setRepeatingRequest(
             previewRequestBuilder.build(),
             null,
@@ -181,9 +239,8 @@ class CameraEngine(private val context: Context) {
         )
     }
     private fun checkHardwareLevel(cameraId: String) {
-        val characteristics = cameraManager.getCameraCharacteristics(cameraId)
 
-        val level = characteristics.get(
+        val level = cameraCharacteristics.get(
             CameraCharacteristics.INFO_SUPPORTED_HARDWARE_LEVEL
         )
 
@@ -198,19 +255,19 @@ class CameraEngine(private val context: Context) {
         println("Camera Hardware Level: $levelString")
 
         // ISO Range
-        val isoRange = characteristics.get(
+        val isoRange = cameraCharacteristics.get(
             CameraCharacteristics.SENSOR_INFO_SENSITIVITY_RANGE
         )
         println("ISO Range: $isoRange")
 
         // Exposure Range
-        val exposureRange = characteristics.get(
+        val exposureRange = cameraCharacteristics.get(
             CameraCharacteristics.SENSOR_INFO_EXPOSURE_TIME_RANGE
         )
         println("Exposure Range: $exposureRange")
 
         // RAW Support
-        val capabilities = characteristics.get(
+        val capabilities = cameraCharacteristics.get(
             CameraCharacteristics.REQUEST_AVAILABLE_CAPABILITIES
         )
 
@@ -219,8 +276,20 @@ class CameraEngine(private val context: Context) {
         ) ?: false
 
         println("RAW Supported: $rawSupported")
+
+        val cameraCharacteristics = cameraManager.getCameraCharacteristics(cameraId)
+            
+        minimumFocusDistance =
+         cameraCharacteristics.get(
+                CameraCharacteristics.LENS_INFO_MINIMUM_FOCUS_DISTANCE
+            ) ?: 0f
+
+        println("Min Focus Distance (diopters): $minimumFocusDistance")
     }
+
     fun capturePhoto() {
+
+        android.util.Log.d("CAM_TEST", "Inside capturePhoto()")
 
         val captureBuilder =
             cameraDevice!!.createCaptureRequest(
@@ -249,10 +318,107 @@ class CameraEngine(private val context: Context) {
             currentExposureTime
         )
 
+        captureBuilder.set(
+            CaptureRequest.JPEG_ORIENTATION,
+            getJpegOrientation()
+        )
+
+        captureBuilder.set(
+            CaptureRequest.CONTROL_AF_MODE,
+            CameraMetadata.CONTROL_AF_MODE_OFF
+        )
+
+        captureBuilder.set(
+            CaptureRequest.LENS_FOCUS_DISTANCE,
+            currentFocusDistance
+        )
+
         captureSession?.capture(
             captureBuilder.build(),
             null,
             backgroundHandler
         )
+    }
+
+    private fun saveImage(bytes: ByteArray) {
+        val resolver = context.contentResolver
+
+        val fileName =
+            "YCSM_${SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())}.jpg"
+
+        val contentValues = ContentValues().apply {
+            put(MediaStore.Images.Media.DISPLAY_NAME, fileName)
+            put(MediaStore.Images.Media.MIME_TYPE, "image/jpeg")
+            put(MediaStore.Images.Media.RELATIVE_PATH, "DCIM/YCSM_Camera")
+            put(MediaStore.Images.Media.IS_PENDING, 1)
+        }
+
+        val collection =
+            MediaStore.Images.Media.getContentUri(
+                MediaStore.VOLUME_EXTERNAL_PRIMARY
+            )
+
+        val itemUri = resolver.insert(collection, contentValues)
+
+        itemUri?.let { uri ->
+
+            resolver.openOutputStream(uri)?.use {
+                it.write(bytes)
+            }
+
+            resolver.openFileDescriptor(uri, "rw")?.use { pfd ->
+                val exif = ExifInterface(pfd.fileDescriptor)
+
+                exif.setAttribute(
+                    ExifInterface.TAG_ISO_SPEED_RATINGS,
+                    currentISO.toString()
+                )
+
+                val exposureSeconds =
+                    currentExposureTime / 1_000_000_000.0
+
+                exif.setAttribute(
+                    ExifInterface.TAG_EXPOSURE_TIME,
+                    exposureSeconds.toString()
+                )
+
+                val dateTime = SimpleDateFormat(
+                    "yyyy:MM:dd HH:mm:ss",
+                    Locale.getDefault()
+                ).format(Date())
+
+                exif.setAttribute(
+                    ExifInterface.TAG_DATETIME_ORIGINAL,
+                    dateTime
+                )
+
+                exif.saveAttributes()
+            }
+
+            contentValues.clear()
+            contentValues.put(
+                MediaStore.Images.Media.IS_PENDING,
+                0
+            )
+
+            resolver.update(uri, contentValues, null, null)
+
+            Log.d("CAM_TEST", "Saved: $fileName")
+        }
+    }
+
+    private fun getJpegOrientation(): Int {
+
+        val rotation = activity.windowManager
+            .defaultDisplay
+            .rotation
+
+        return when (rotation) {
+            android.view.Surface.ROTATION_0 -> 90
+            android.view.Surface.ROTATION_90 -> 0
+            android.view.Surface.ROTATION_180 -> 270
+            android.view.Surface.ROTATION_270 -> 180
+            else -> 0
+        }
     }
 }
